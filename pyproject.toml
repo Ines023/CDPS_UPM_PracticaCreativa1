@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling >= 1.26"]
+build-backend = "hatchling.build"
+
+
+[project]
+name = "auto-p2"
+version = "0.1.0"
+authors = [
+    {name = "Inés García", email = "i.gruiz@alumnos.upm.es"},
+]
+description = "Command-line tool for automated load balancer virtual machine scenario management."
+readme = "README.md"
+requires-python = ">=3.10"
+
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Education",
+    "Intended Audience :: System Administrators",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Education",
+    "Topic :: System :: Networking",
+    "Topic :: System :: Systems Administration",
+    "Topic :: System :: Emulators",
+    "Topic :: Utilities",
+]
+license = "GPL-3.0-or-later"
+license-files = ["COPYING"]
+
+
+dependencies = []
+
+[project.scripts]
+auto-p2 = "auto_p2.cli:main"
+"auto-p2.py" = "auto_p2.cli:main"
