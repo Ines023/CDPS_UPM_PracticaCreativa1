@@ -1,9 +1,17 @@
 import argparse
 import sys
 import os
+from pathlib import Path
+import subprocess
+from lxml import etree
 
 from auto_p2.commands import define, start, stop, undefine
 from auto_p2.logger import init_log
+from auto_p2.validation import validate_workspace
+
+DEFAULT_BASE_IMAGE = Path("cdps-vm-base-pc1.qcow2")
+DEFAULT_VM_TEMPLATE = Path("plantilla-vm-pc1.xml")
+DEFAULT_CONFIG_FILE = Path("auto-p2.json")
 
 def create_parser() -> argparse.ArgumentParser:
     common_arguments_parser = argparse.ArgumentParser(add_help=False)
@@ -47,7 +55,7 @@ def format_epilogue():
             f"{blue_bold}This program requires three files in the execution directory:{reset}",
             "   - plantilla-vm-pc1.xml: XML specification for VMs.",
             "   - cdps-vm-base-pc1.qcow2.bz2: Base image for VMs.",
-            "   - auto_p2.json: Configuration file.",
+            "   - auto-p2.json: Configuration file.",
             f"{blue_bold}config file:{reset}",
             f"The configuration file must be a valid JSON object with the following structure:{green_bold}",
             "  {",
@@ -65,4 +73,30 @@ def main(argv: list[str] | None = None) -> int:
     
     logger.debug(f"Command-line arguments parsed successfully. Verbose mode: {'ON' if args.verbose else 'OFF'}")
 
-    return args.handler(args)
+    try:
+        validate_workspace(
+            base_image=DEFAULT_BASE_IMAGE,
+            vm_template=DEFAULT_VM_TEMPLATE,
+            config_file=DEFAULT_CONFIG_FILE,
+        )
+        return args.handler(args)
+    except KeyboardInterrupt:
+        logger.warning("Operation interrupted.")
+        return 130
+    
+    except (
+        OSError,
+        ValueError,
+        subprocess.CalledProcessError,
+        etree.XMLSyntaxError,
+    ) as exc:
+        logger.error("%s", exc)
+        logger.debug("Exception details:", exc_info=True)
+        return 1
+
+    except Exception:
+        logger.error("An unexpected error occurred.")
+        if args.verbose:
+            logger.exception("Exception details:")
+        return 1
+
