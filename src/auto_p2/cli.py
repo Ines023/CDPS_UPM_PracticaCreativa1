@@ -4,10 +4,11 @@ import os
 from pathlib import Path
 import subprocess
 from lxml import etree
+import logging
 
 from auto_p2.commands import define, start, stop, undefine
 from auto_p2.logger import init_log
-from auto_p2.validation import validate_workspace
+from auto_p2.validation import validate_workspace, validate_config
 
 DEFAULT_BASE_IMAGE = Path("cdps-vm-base-pc1.qcow2")
 DEFAULT_VM_TEMPLATE = Path("plantilla-vm-pc1.xml")
@@ -79,6 +80,11 @@ def main(argv: list[str] | None = None) -> int:
             vm_template=DEFAULT_VM_TEMPLATE,
             config_file=DEFAULT_CONFIG_FILE,
         )
+        config = validate_config(DEFAULT_CONFIG_FILE)
+        # verbose counts more than debug in the config file if true
+        if config["debug"] and not args.verbose:
+            logger.setLevel(logging.DEBUG)
+            logger.info("Debug mode enabled from configuration file.")
         return args.handler(args)
     except KeyboardInterrupt:
         logger.warning("Operation interrupted.")
