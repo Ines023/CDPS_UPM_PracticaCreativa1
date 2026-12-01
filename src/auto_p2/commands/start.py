@@ -1,10 +1,11 @@
 import argparse
 
-def register(subparsers) -> None:
+def register(subparsers: argparse._SubParsersAction, common_arguments_parser: argparse.ArgumentParser) -> None:
     parser = subparsers.add_parser(
         "start",
         help="Start the virtual machine scenario.",
         description="Start all scenario VMs and display their consoles.",
+        parents=[common_arguments_parser]
     )
 
     parser.set_defaults(handler=execute)

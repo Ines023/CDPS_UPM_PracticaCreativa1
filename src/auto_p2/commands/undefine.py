@@ -1,11 +1,12 @@
 import argparse
 
 
-def register(subparsers) -> None:
+def register(subparsers: argparse._SubParsersAction, common_arguments_parser: argparse.ArgumentParser) -> None:
     parser = subparsers.add_parser(
         "undefine",
         help="Undefine the virtual machine scenario.",
         description="Remove the scenario VMs, virtual networks, and generated files.",
+        parents=[common_arguments_parser]
     )
 
     parser.set_defaults(handler=execute)

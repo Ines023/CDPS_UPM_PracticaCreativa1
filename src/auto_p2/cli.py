@@ -5,28 +5,33 @@ import os
 from auto_p2.commands import define, start, stop, undefine
 
 def create_parser() -> argparse.ArgumentParser:
+    common_arguments_parser = argparse.ArgumentParser(add_help=False)
+    common_arguments_parser.add_argument(
+        "-v", "--verbose",
+        action="store_true",
+        help="enable verbose output",
+    )
+    
     parser = argparse.ArgumentParser(
         prog="auto_p2",
         description="Manage a virtual test scenario for a load balancer.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=format_epilogue(),
+        parents=[common_arguments_parser]
     )
+    
     subparsers = parser.add_subparsers(
         title="commands",
+        help="Use 'auto_p2 <command> -h' for more information on a specific command.",
         dest="command",
         required=True,
     )
     
-    define.register(subparsers)
-    start.register(subparsers)
-    stop.register(subparsers)
-    undefine.register(subparsers)
+    define.register(subparsers, common_arguments_parser)
+    start.register(subparsers, common_arguments_parser)
+    stop.register(subparsers, common_arguments_parser)
+    undefine.register(subparsers, common_arguments_parser)
 
-    parser.add_argument(
-        "-v", "--verbose",
-        action="store_true",
-        help="enable verbose output",
-    )
     return parser
     
 def format_epilogue():

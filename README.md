@@ -3,5 +3,7 @@ _Como las instrucciones que se quiere que use el script están en inglés (start
 
 #### Documentación utilizada para desarrollar la práctica
 
+[Subcomandos](https://docs.python.org/3.10/library/argparse.html#sub-commands)
+[Parser padre para atributos comunes](https://docs.python.org/3.10/library/argparse.html#parents)
 [Empaquetar la herramienta](https://packaging.python.org/en/latest/guides/creating-command-line-tools/): Junto al resto de la web de documentación.
 
