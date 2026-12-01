@@ -226,3 +226,8 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
+# Project specific additions
+cdps-vm-base-pc1.qcow2.bz2
+plantilla-vm-pc1.xml
+
+.vscode
