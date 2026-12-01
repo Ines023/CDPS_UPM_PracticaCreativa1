@@ -3,6 +3,7 @@ import sys
 import os
 
 from auto_p2.commands import define, start, stop, undefine
+from auto_p2.logger import init_log
 
 def create_parser() -> argparse.ArgumentParser:
     common_arguments_parser = argparse.ArgumentParser(add_help=False)
@@ -60,5 +61,8 @@ def format_epilogue():
 def main(argv: list[str] | None = None) -> int:
     parser = create_parser()
     args = parser.parse_args(argv)
+    logger = init_log(verbose=args.verbose)
+    
+    logger.debug(f"Command-line arguments parsed successfully. Verbose mode: {'ON' if args.verbose else 'OFF'}")
 
     return args.handler(args)
