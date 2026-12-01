@@ -43,8 +43,11 @@ def format_epilogue():
     reset = "\033[0m" if use_color else ""
     epilog = "\n".join(
         (
+            f"{blue_bold}This program requires three files in the execution directory:{reset}",
+            "   - plantilla-vm-pc1.xml: XML specification for VMs.",
+            "   - cdps-vm-base-pc1.qcow2.bz2: Base image for VMs.",
+            "   - auto_p2.json: Configuration file.",
             f"{blue_bold}config file:{reset}",
-            "This program requires a configuration file named 'auto_p2.json' in the current directory.",
             f"The configuration file must be a valid JSON object with the following structure:{green_bold}",
             "  {",
             "    \"num_servers\": <integer between 1 and 5>",
