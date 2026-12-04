@@ -5,15 +5,18 @@ from pathlib import Path
 import subprocess
 from lxml import etree
 import logging
+from importlib.resources import files, as_file
 
 from auto_p2.commands import define, start, stop, undefine
 from auto_p2.logger import init_log
 from auto_p2.validation import validate_workspace, validate_config, validate_dependencies
 
+#TODO: Allow user to use files from other directories, passing them as arguments.
 DEFAULT_BASE_IMAGE = Path("cdps-vm-base-pc1.qcow2")
 DEFAULT_VM_TEMPLATE = Path("plantilla-vm-pc1.xml")
 DEFAULT_CONFIG_FILE = Path("auto-p2.json")
-EXECUTABLE_DEPENDENCIES = ("qemu-img", "ovs-vsctl", "virsh",)
+EXECUTABLE_DEPENDENCIES = ("qemu-img", "ovs-vsctl", "virsh","genisoimage", "xterm", )
+PCREATIVA_SCENARIO_FILE = files("auto_p2.scenario_templates").joinpath("pc-scenario.yaml")
 
 def create_parser() -> argparse.ArgumentParser:
     common_arguments_parser = argparse.ArgumentParser(add_help=False)
@@ -86,8 +89,12 @@ def main(argv: list[str] | None = None) -> int:
         if config["debug"] and not args.verbose:
             logger.setLevel(logging.DEBUG)
             logger.info("Debug mode enabled from configuration file.")
-            
+        
         validate_dependencies(EXECUTABLE_DEPENDENCIES)
+        with as_file(PCREATIVA_SCENARIO_FILE) as scenario_path:
+            scenario_description = validate_scenario(scenario_path, config)
+        
+
         return args.handler(args)
     except KeyboardInterrupt:
         logger.warning("Operation interrupted.")

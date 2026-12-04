@@ -1,0 +1,32 @@
+# Scenario definition template
+schema_version: "1.0"
+
+scenario:
+  name: P2
+
+  networks:
+    client:
+      - id: RED1
+        subnet: 10.0.10.0/26
+        client_id_base: C
+        num_clients: 1
+        gateway: LB
+
+    server:
+      - id: RED2
+        subnet: 10.0.10.64/26
+        server_id_base: S
+        num_servers: ${num_servers}
+        gateway: LB
+
+  routers:
+    load_balancer:
+      - id: LB
+        interfaces:
+          - network: RED1
+          - network: RED2
+
+  host:
+    - id: Host
+      network: RED1
+      address: 10.0.10.3/26

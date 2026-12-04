@@ -1,0 +1,215 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["schema_version", "scenario"],
+    "properties": {
+        "schema_version": {
+            "const": "1.0"
+        },
+        "scenario": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "networks"],
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "networks": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "minProperties": 1,
+                    "properties": {
+                        "client": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/client_network"
+                            }
+                        },
+                        "transit": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/transit_network"
+                            }
+                        },
+                        "server": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/server_network"
+                            }
+                        }
+                    }
+                },
+                "routers": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "router": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/router"
+                            }
+                        },
+                        "firewall": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/router"
+                            }
+                        },
+                        "load_balancer": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/router"
+                            }
+                        }
+                    }
+                },
+                "host": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/host"
+                    }
+                }
+            }
+        }
+    },
+    "$defs": {
+        "client_network": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id",
+                "subnet",
+                "client_id_base",
+                "num_clients",
+                "gateway"
+            ],
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "subnet": {
+                    "$ref": "#/$defs/ipv4_network"
+                },
+                "client_id_base": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "num_clients": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "gateway": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            }
+        },
+        "transit_network": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "subnet"],
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "subnet": {
+                    "$ref": "#/$defs/ipv4_network"
+                }
+            }
+        },
+        "server_network": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "id",
+                "subnet",
+                "server_id_base",
+                "num_servers",
+                "gateway"
+            ],
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "subnet": {
+                    "$ref": "#/$defs/ipv4_network"
+                },
+                "server_id_base": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "num_servers": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "gateway": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            }
+        },
+        "router": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "interfaces"],
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "interfaces": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                        "$ref": "#/$defs/interface"
+                    }
+                }
+            }
+        },
+        "interface": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["network"],
+            "properties": {
+                "network": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "address": {
+                    "$ref": "#/$defs/ipv4_interface"
+                }
+            }
+        },
+        "host": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "network", "address"],
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "network": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "address": {
+                    "$ref": "#/$defs/ipv4_interface"
+                }
+            }
+        },
+        "ipv4_network": {
+            "type": "string",
+            "format": "ipv4-network"
+        },
+        "ipv4_interface": {
+            "type": "string",
+            "format": "ipv4-interface"
+        }
+    }
+}

@@ -1,0 +1,46 @@
+# Scenario definition template
+schema_version: "1.0"
+
+scenario:
+  name: PCreativa
+
+  networks:
+    client:
+      - id: RED1
+        subnet: 10.0.10.0/26
+        client_id_base: C
+        num_clients: 1
+        gateway: FW
+
+    transit:
+      - id: RED2
+        subnet: 10.0.10.128/26
+
+    server:
+      - id: RED3
+        subnet: 10.0.10.64/26
+        server_id_base: S
+        num_servers: ${num_servers}
+        gateway: LB
+
+  routers:
+    router: []
+
+    firewall:
+      - id: FW
+        interfaces:
+          - network: RED1
+          - network: RED2
+            address: 10.0.10.129/26
+
+    load_balancer:
+      - id: LB
+        interfaces:
+          - network: RED2
+            address: 10.0.10.130/26
+          - network: RED3
+
+  host:
+    - id: Host
+      network: RED1
+      address: 10.0.10.3/26

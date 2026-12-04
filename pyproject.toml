@@ -33,8 +33,13 @@ license-files = ["COPYING"]
 
 dependencies = [
     "lxml",
+    "PyYAML",
+    "jsonschema",
 ]
 
 [project.scripts]
 auto-p2 = "auto_p2.cli:main"
 "auto-p2.py" = "auto_p2.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/auto_p2"]
