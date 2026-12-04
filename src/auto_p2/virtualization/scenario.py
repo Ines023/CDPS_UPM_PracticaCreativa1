@@ -1,10 +1,11 @@
+from collections import deque
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from ipaddress import IPv4Network, IPv4Interface, IPv4Address
-import socket
+import subprocess
 
-from auto_p2.virtualization.vm import VM, Interface, Client, Server, Router, Firewall, LoadBalancer
+from auto_p2.virtualization.vm import VM, Interface, Client, MachineRole, Route, Server, Router, Firewall, LoadBalancer
 from auto_p2.virtualization.network import NET, NetworkRole
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,8 @@ class Scenario:
         self._build_host_interfaces(scenario)
         self._build_routers(scenario, reserved_ips)
         self._build_endpoints(scenario, reserved_ips)
+        self._assign_backend_servers()
+        self._build_routes()
 
         logger.info(
             "Scenario %s object built successfully: %d networks, %d VMs",
@@ -44,13 +47,40 @@ class Scenario:
         logger.debug(self.__repr__()) 
         
     
-    def define(self, image: Path) -> None:
-        logger.debug("Defining scenario: %s", self.name)
+    def define(
+        self,
+        base_image: Path,
+        xml_template: Path,
+    ) -> None:
 
+        logger.info("Defining scenario: %s", self.name)
+
+        for network in self.networks.values():
+            network.create_net()
+
+        self._configure_host_interfaces()
+
+        for vm in self.machines.values():
+            vm.define_vm(
+                base_image,
+                xml_template,
+            )
+
+        logger.info(
+            "Scenario %s defined successfully.",
+            self.name,
+        )
 
     def start(self) -> None:
-        logger.info("Starting scenario.")
+        logger.info("Starting scenario: %s", self.name)
 
+        for vm in self.machines.values():
+            vm.start_vm()
+
+        for vm in self.machines.values():
+            vm.show_console_vm()
+
+        logger.info("Scenario %s started successfully.", self.name)
 
     def stop(self) -> None:
         logger.info("Stopping scenario.")
@@ -147,25 +177,13 @@ class Scenario:
         )
     def _build_host_interfaces(self, scenario: dict) -> None:
 
-        used_names = {
-            name for _, name in socket.if_nameindex()
-        }
-
-        index = 0
-
         for definition in scenario.get("host", []):
 
             host_id = definition["id"]
             net_id = definition["network"]
 
-            while f"eth{index}" in used_names:
-                index += 1
-
-            interface_name = f"eth{index}"
-            used_names.add(interface_name)
-
             self.host_interfaces[host_id] = Interface(
-                name=interface_name,
+                name=net_id,
                 network=net_id,
                 address=IPv4Interface(definition["address"]),
             )
@@ -275,7 +293,12 @@ class Scenario:
                                 name="eth0",
                                 network=net_id,
                                 address=address,
-                                gateway=network.gateway_address,
+                                routes=[
+                                    Route(
+                                        destination=IPv4Network("0.0.0.0/0"),
+                                        gateway=network.gateway_address,
+                                    ),
+                                ],
                             )
                         ],
                     )
@@ -290,3 +313,186 @@ class Scenario:
                         network.gateway_address,
                     )
 
+    def _assign_backend_servers(self) -> None:
+
+        for vm in self.machines.values():
+
+            if not isinstance(vm, Server):
+                continue
+
+            network = self.networks[vm.interfaces[0].network]
+
+            gateway = self.machines.get(network.gateway_id)
+
+            if isinstance(gateway, LoadBalancer):
+
+                gateway.backend_servers.append(vm)
+
+                logger.debug(
+                    "Server %s assigned to load balancer %s",
+                    vm.id,
+                    gateway.id,
+                )
+    def _configure_host_interfaces(self) -> None:
+
+        for interface in self.host_interfaces.values():
+
+            logger.debug(
+                "Configuring host interface: %s",
+                interface.name,
+            )
+
+            subprocess.run(
+                ["sudo", "ifconfig", interface.name, "up"],
+                check=True,
+            )
+
+            subprocess.run(
+                [
+                    "sudo", "ifconfig",
+                    interface.name,
+                    str(interface.address),
+                ],
+                check=True,
+            )
+
+            for route in interface.routes:
+
+                subprocess.run(
+                    [
+                        "sudo", "ip", "route", "add",
+                        str(route.destination),
+                        "via", str(route.gateway),
+                    ],
+                    check=True,
+                )
+
+            logger.info(
+                "Host interface %s configured successfully",
+                interface.name,
+            )
+    def _build_routes(self) -> None:
+
+        logger.debug("Building static routes.")
+
+        routers = [
+            vm for vm in self.machines.values()
+            if isinstance(vm, Router)
+        ]
+
+        for router in routers:
+
+            self._calculate_routes(
+                router.interfaces,
+                routers,
+                router.id,
+            )
+
+        if self.host_interfaces:
+
+            self._calculate_routes(
+                list(self.host_interfaces.values()),
+                routers,
+                "Host",
+            )
+
+        logger.debug("Static routes built successfully.")
+        
+    def _get_connected_routers(
+        self,
+        net_id: str,
+        routers: list[Router],
+    ) -> list[tuple[Router, Interface]]:
+
+        connected_routers = []
+
+        for router in routers:
+
+            for interface in router.interfaces:
+
+                if interface.network == net_id:
+
+                    connected_routers.append(
+                        (router, interface)
+                    )
+
+        return connected_routers
+    
+    def _calculate_routes(
+        self,
+        interfaces: list[Interface],
+        routers: list[Router],
+        owner_id: str,
+    ) -> None:
+
+        logger.debug("Calculating routes for %s", owner_id)
+
+        # Using BFS: Breadth First Search to find the shortest paths
+        visited = {
+            interface.network
+            for interface in interfaces
+        }
+
+        # FIFO queue
+        queue = deque()
+
+        # Start from all directly connected networks.
+        for interface in interfaces:
+            # (network_id, interface, gateway)
+            queue.append(
+                (interface.network, interface, None)
+            )
+
+        while queue:
+
+            net_id, outgoing_interface, gateway = queue.popleft()
+
+            for router, router_interface in self._get_connected_routers(
+                net_id,
+                routers,
+            ):
+
+                # A router cannot use itself as a gateway.
+                if router.id == owner_id:
+                    continue
+
+                # Preserve the first gateway along the path.
+                next_gateway = (
+                    router_interface.address.ip
+                    if gateway is None
+                    else gateway
+                )
+
+                for interface in router.interfaces:
+
+                    destination_id = interface.network
+
+                    if destination_id in visited:
+                        continue
+
+                    visited.add(destination_id)
+
+                    destination = self.networks[destination_id].subnet
+
+                    route = Route(
+                        destination=destination,
+                        gateway=next_gateway,
+                    )
+
+                    outgoing_interface.routes.append(route)
+
+                    logger.debug(
+                        "Route added: %s (%s) -> %s via %s",
+                        owner_id,
+                        outgoing_interface.name,
+                        route.destination,
+                        route.gateway,
+                    )
+
+                    queue.append(
+                        (
+                            destination_id,
+                            outgoing_interface,
+                            next_gateway,
+                        )
+                    )

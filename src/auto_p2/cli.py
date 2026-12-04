@@ -16,7 +16,16 @@ from auto_p2.virtualization.scenario import Scenario
 DEFAULT_BASE_IMAGE = Path("cdps-vm-base-pc1.qcow2")
 DEFAULT_VM_TEMPLATE = Path("plantilla-vm-pc1.xml")
 DEFAULT_CONFIG_FILE = Path("auto-p2.json")
-EXECUTABLE_DEPENDENCIES = ("qemu-img", "ovs-vsctl", "virsh","genisoimage", "xterm", )
+EXECUTABLE_DEPENDENCIES = (
+    "qemu-img",
+    "ovs-vsctl",
+    "virsh",
+    "genisoimage",
+    "xterm",
+    "virt-customize",
+    "ifconfig",
+    "ip",
+)
 PCREATIVA_SCENARIO_FILE = files("auto_p2.scenario_templates").joinpath("pc-scenario.yaml")
 
 def create_parser() -> argparse.ArgumentParser:
@@ -95,8 +104,11 @@ def main(argv: list[str] | None = None) -> int:
         with as_file(PCREATIVA_SCENARIO_FILE) as scenario_path:
             scenario_description = validate_scenario(scenario_path, config)
         
-
-        return args.handler(args)
+        scenario = Scenario(scenario_description)
+        
+        args.base_image = DEFAULT_BASE_IMAGE
+        args.xml_template = DEFAULT_VM_TEMPLATE
+        return args.handler(args, scenario)
     except KeyboardInterrupt:
         logger.warning("Operation interrupted.")
         return 130

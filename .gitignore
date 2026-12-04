@@ -230,5 +230,8 @@ __marimo__/
 cdps-vm-base-pc1.qcow2*
 plantilla-vm-pc1.xml
 auto-p2.json
+*.qcow2*
+*.iso
+*.xml
 
 .vscode

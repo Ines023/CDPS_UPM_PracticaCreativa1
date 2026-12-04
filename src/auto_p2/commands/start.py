@@ -19,6 +19,6 @@ def register(subparsers: argparse._SubParsersAction, common_arguments_parser: ar
 
 def execute(args: argparse.Namespace, scenario: Scenario) -> int:
     logger.info("Starting scenario...")
-    # scenario.start()
+    scenario.start()
 
     return 0
