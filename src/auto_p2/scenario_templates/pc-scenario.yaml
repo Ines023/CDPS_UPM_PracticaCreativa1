@@ -1,5 +1,5 @@
 # Scenario definition template
-schema_version: "1.0"
+schema_version: "1.1"
 
 scenario:
   name: PCreativa
@@ -32,6 +32,20 @@ scenario:
           - network: RED1
           - network: RED2
             address: 10.0.10.129/26
+
+        default_policy: drop
+
+        rules:
+          - protocol: icmp
+            action: accept
+
+          - protocol: tcp
+            port: 80
+            action: accept
+
+          - protocol: tcp
+            port: 8001
+            action: accept
 
     load_balancer:
       - id: LB

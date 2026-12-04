@@ -458,6 +458,13 @@ class Router(VM):
         return config
     
 
+@dataclass
+class FirewallRule:
+    action: str
+    protocol: str | None = None
+    source: IPv4Network | None = None
+    destination: IPv4Network | None = None
+    port: int | None = None
 
 @dataclass
 class Firewall(Router):
@@ -465,7 +472,71 @@ class Firewall(Router):
         default=MachineRole.FIREWALL,
         init=False,
     )
+    default_policy: str = "accept" # With no rules it's a normal router
+    rules: list[FirewallRule] = field(default_factory=list)
+    def generate_nftables_config(self) -> str:
+        lines = [
+            "#!/usr/sbin/nft -f",
+            "",
+            "flush ruleset",
+            "",
+            "table ip firewall {",
+            "    chain forward {",
+            "        type filter hook forward priority 0;",
+            f"        policy {self.default_policy};",
+            "",
+            "        ct state invalid drop",
+            "        ct state established,related accept",
+            "",
+        ]
 
+        for rule in self.rules:
+            parts = []
+
+            if rule.source is not None:
+                parts.extend(["ip saddr", str(rule.source)])
+
+            if rule.destination is not None:
+                parts.extend(["ip daddr", str(rule.destination)])
+
+            if rule.protocol is not None:
+                if rule.port is not None:
+                    parts.extend([
+                        rule.protocol,
+                        "dport",
+                        str(rule.port),
+                    ])
+                else:
+                    parts.extend(["ip protocol", rule.protocol])
+
+            parts.extend(["counter", rule.action])
+
+            lines.append("        " + " ".join(parts))
+
+        lines.extend([
+            "    }",
+            "}",
+            "",
+        ])
+
+        return "\n".join(lines)
+    
+    def generate_user_data(self) -> dict:
+        config = super().generate_user_data()
+
+        config["write_files"].append({
+            "path": "/etc/nftables.conf",
+            "content": self.generate_nftables_config(),
+            "permissions": "0644",
+        })
+
+        config["runcmd"].append(
+            "nft -c -f /etc/nftables.conf"
+            " && systemctl enable nftables"
+            " && systemctl restart nftables"
+        )
+
+        return config
 
 @dataclass
 class LoadBalancer(Router):

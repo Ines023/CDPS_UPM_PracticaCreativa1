@@ -8,7 +8,7 @@ import time
 import os
 from datetime import datetime
 
-from auto_p2.virtualization.vm import VM, Interface, Client, MachineRole, Route, Server, Router, Firewall, LoadBalancer
+from auto_p2.virtualization.vm import VM, FirewallRule, Interface, Client, MachineRole, Route, Server, Router, Firewall, LoadBalancer
 from auto_p2.virtualization.network import NET, NetworkRole
 
 logger = logging.getLogger(__name__)
@@ -495,9 +495,27 @@ class Scenario:
 
             for definition in definitions:
 
-                vm = router_classes[role](
-                    id=definition["id"],
-                )
+                vm = router_classes[role](id=definition["id"])
+
+                if isinstance(vm, Firewall):
+                    vm.default_policy = definition.get("default_policy", "accept")
+
+                    for rule in definition.get("rules", []):
+                        vm.rules.append(
+                            FirewallRule(
+                                action=rule["action"],
+                                protocol=rule.get("protocol"),
+                                source=(
+                                    IPv4Network(rule["source"])
+                                    if "source" in rule else None
+                                ),
+                                destination=(
+                                    IPv4Network(rule["destination"])
+                                    if "destination" in rule else None
+                                ),
+                                port=rule.get("port"),
+                            )
+                        )
 
                 for index, interface in enumerate(
                     definition["interfaces"]

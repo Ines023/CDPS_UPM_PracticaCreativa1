@@ -5,7 +5,7 @@
     "required": ["schema_version", "scenario"],
     "properties": {
         "schema_version": {
-            "const": "1.0"
+            "const": "1.1"
         },
         "scenario": {
             "type": "object",
@@ -54,7 +54,7 @@
                         "firewall": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/$defs/router"
+                                "$ref": "#/$defs/firewall"
                             }
                         },
                         "load_balancer": {
@@ -210,6 +210,72 @@
         "ipv4_interface": {
             "type": "string",
             "format": "ipv4-interface"
+        },
+        "firewall": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "interfaces"],
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "interfaces": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                        "$ref": "#/$defs/interface"
+                    }
+                },
+                "default_policy": {
+                    "type": "string",
+                    "enum": ["accept", "drop"],
+                    "default": "accept"
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/firewall_rule"
+                    }
+                }
+            }
+        },
+        "firewall_rule": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["action"],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["accept", "drop"]
+                },
+                "protocol": {
+                    "type": "string",
+                    "enum": ["tcp", "udp", "icmp"]
+                },
+                "source": {
+                    "$ref": "#/$defs/ipv4_network"
+                },
+                "destination": {
+                    "$ref": "#/$defs/ipv4_network"
+                },
+                "port": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                }
+            },
+            "if": {
+                "required": ["port"]
+            },
+            "then": {
+                "required": ["protocol"],
+                "properties": {
+                    "protocol": {
+                        "enum": ["tcp", "udp"]
+                    }
+                }
+            }
         }
     }
 }
