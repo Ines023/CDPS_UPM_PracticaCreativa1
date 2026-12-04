@@ -1,6 +1,8 @@
 import argparse
 import logging
 
+from auto_p2.virtualization.scenario import Scenario
+
 logger = logging.getLogger(__name__)
 
 def register(subparsers: argparse._SubParsersAction, common_arguments_parser: argparse.ArgumentParser) -> None:
@@ -14,7 +16,9 @@ def register(subparsers: argparse._SubParsersAction, common_arguments_parser: ar
     parser.set_defaults(handler=execute)
 
 
-def execute(args: argparse.Namespace) -> int:
-    print("Starting scenario...")
+
+def execute(args: argparse.Namespace, scenario: Scenario) -> int:
+    logger.info("Starting scenario...")
+    # scenario.start()
 
     return 0

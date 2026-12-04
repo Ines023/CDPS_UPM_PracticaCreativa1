@@ -9,7 +9,8 @@ from importlib.resources import files, as_file
 
 from auto_p2.commands import define, start, stop, undefine
 from auto_p2.logger import init_log
-from auto_p2.validation import validate_workspace, validate_config, validate_dependencies
+from auto_p2.validation import validate_workspace, validate_config, validate_dependencies, validate_scenario
+from auto_p2.virtualization.scenario import Scenario
 
 #TODO: Allow user to use files from other directories, passing them as arguments.
 DEFAULT_BASE_IMAGE = Path("cdps-vm-base-pc1.qcow2")
