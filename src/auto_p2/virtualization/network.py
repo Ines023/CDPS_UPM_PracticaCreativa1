@@ -26,7 +26,15 @@ class NET:
             check=True,
         )
         logger.debug("Network %s created successfully.", self.id)
+
+    def destroy_net(self) -> None:
+        logger.debug("Destroying network: %s", self.id)
+        subprocess.run(["sudo", "ovs-vsctl", "--if-exists", "del-br", self.id],
+            check=True,
+        )
+        logger.debug("Network %s destroyed successfully.", self.id)
     
+    # State and monitoring ---
     def check_net(self) -> bool:
         logger.debug("Checking network: %s", self.id)
         result = subprocess.run(
@@ -37,13 +45,6 @@ class NET:
         exists = result.returncode == 0
         logger.debug("Network %s exists: %s", self.id, exists)
         return exists
-
-    def destroy_net(self) -> None:
-        logger.debug("Destroying network: %s", self.id)
-        subprocess.run(["sudo", "ovs-vsctl", "--if-exists", "del-br", self.id],
-            check=True,
-        )
-        logger.debug("Network %s destroyed successfully.", self.id)
     def get_ports(self) -> list[str]:
         result = subprocess.run(
             ["sudo", "ovs-vsctl", "list-ports", self.id],

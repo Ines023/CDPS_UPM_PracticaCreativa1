@@ -106,7 +106,6 @@ class Scenario:
 
         logger.info("Shutdown requested for all VMs in scenario %s.", self.name)
 
-
     def undefine(self) -> None:
         logger.info("Undefining scenario: %s", self.name)
 
@@ -130,6 +129,7 @@ class Scenario:
 
         logger.info("Scenario %s undefined successfully.", self.name)
 
+    # Console and monitoring ---
     def console(self, machine_id: str | None = None) -> None:
         if machine_id is not None:
             logger.info("Opening console for scenario: %s, machine: %s", self.name, machine_id)
@@ -151,7 +151,6 @@ class Scenario:
             vm.show_console_vm()
 
         logger.info("Scenario %s consoles opened successfully.", self.name)
-
     def monitor(self, interval: float = 2.0) -> None:
         logger.info("Monitoring scenario: %s", self.name)
 
@@ -375,6 +374,23 @@ class Scenario:
 
             time.sleep(interval)
 
+    # Resource queries ---
+    def get_machine(self, machine_id: str) -> VM:
+        if machine_id not in self.machines:
+            raise ValueError(f"Unknown machine: {machine_id}")
+
+        return self.machines[machine_id]
+    def get_defined_machines(self) -> set[str]:
+        result = subprocess.run(
+            ["sudo", "virsh", "list", "--all", "--name"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        return set(result.stdout.split())
+    
+    # Scenario building helpers ---
     def _build_networks(self, scenario: dict) -> None:
 
         for role, definitions in scenario["networks"].items():
@@ -430,36 +446,6 @@ class Scenario:
         logger.debug("Reserved explicit IPs: %s", reserved_ips)
 
         return reserved_ips
-    
-    def _allocate_address(
-        self,
-        net_id: str,
-        reserved_ips: dict[str, set[IPv4Address]],
-    ) -> IPv4Interface:
-        # Return the first available IP address in the network that is not reserved
-        subnet = self.networks[net_id].subnet
-
-        for ip in subnet.hosts():
-
-            if ip not in reserved_ips[net_id]:
-
-                reserved_ips[net_id].add(ip)
-
-                address = IPv4Interface(
-                    f"{ip}/{subnet.prefixlen}"
-                )
-
-                logger.debug(
-                    "Allocated address %s in network %s",
-                    address,
-                    net_id,
-                )
-
-                return address
-
-        raise RuntimeError(
-            f"No available IP addresses in network {net_id}"
-        )
     def _build_host_interfaces(self, scenario: dict) -> None:
 
         for definition in scenario.get("host", []):
@@ -477,8 +463,7 @@ class Scenario:
                 "Host attachment built: %s (%s)",
                 host_id,
                 self.host_interfaces[host_id],
-            )
-            
+            )         
     def _build_routers(
         self,
         scenario: dict,
@@ -556,7 +541,6 @@ class Scenario:
                     vm.role.value,
                     len(vm.interfaces),
                 )
-                
     def _build_endpoints(
         self,
         scenario: dict,
@@ -615,7 +599,6 @@ class Scenario:
                         address,
                         network.gateway_address,
                     )
-
     def _assign_backend_servers(self) -> None:
 
         for vm in self.machines.values():
@@ -636,44 +619,39 @@ class Scenario:
                     vm.id,
                     gateway.id,
                 )
-    def _configure_host_interfaces(self) -> None:
 
-        for interface in self.host_interfaces.values():
+    # Address allocation helpers ---
+    def _allocate_address(
+        self,
+        net_id: str,
+        reserved_ips: dict[str, set[IPv4Address]],
+    ) -> IPv4Interface:
+        # Return the first available IP address in the network that is not reserved
+        subnet = self.networks[net_id].subnet
 
-            logger.debug(
-                "Configuring host interface: %s",
-                interface.name,
-            )
+        for ip in subnet.hosts():
 
-            subprocess.run(
-                ["sudo", "ifconfig", interface.name, "up"],
-                check=True,
-            )
+            if ip not in reserved_ips[net_id]:
 
-            subprocess.run(
-                [
-                    "sudo", "ifconfig",
-                    interface.name,
-                    str(interface.address),
-                ],
-                check=True,
-            )
+                reserved_ips[net_id].add(ip)
 
-            for route in interface.routes:
-
-                subprocess.run(
-                    [
-                        "sudo", "ip", "route", "add",
-                        str(route.destination),
-                        "via", str(route.gateway),
-                    ],
-                    check=True,
+                address = IPv4Interface(
+                    f"{ip}/{subnet.prefixlen}"
                 )
 
-            logger.info(
-                "Host interface %s configured successfully",
-                interface.name,
-            )
+                logger.debug(
+                    "Allocated address %s in network %s",
+                    address,
+                    net_id,
+                )
+
+                return address
+
+        raise RuntimeError(
+            f"No available IP addresses in network {net_id}"
+        )
+
+    # Routing --
     def _build_routes(self) -> None:
 
         logger.debug("Building static routes.")
@@ -700,7 +678,6 @@ class Scenario:
             )
 
         logger.debug("Static routes built successfully.")
-        
     def _get_connected_routers(
         self,
         net_id: str,
@@ -720,7 +697,6 @@ class Scenario:
                     )
 
         return connected_routers
-    
     def _calculate_routes(
         self,
         interfaces: list[Interface],
@@ -799,17 +775,43 @@ class Scenario:
                             next_gateway,
                         )
                     )
-    def get_machine(self, machine_id: str) -> VM:
-        if machine_id not in self.machines:
-            raise ValueError(f"Unknown machine: {machine_id}")
 
-        return self.machines[machine_id]
-    def get_defined_machines(self) -> set[str]:
-        result = subprocess.run(
-            ["sudo", "virsh", "list", "--all", "--name"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
+    # Host interface configuration ---
+    def _configure_host_interfaces(self) -> None:
 
-        return set(result.stdout.split())
+        for interface in self.host_interfaces.values():
+
+            logger.debug(
+                "Configuring host interface: %s",
+                interface.name,
+            )
+
+            subprocess.run(
+                ["sudo", "ifconfig", interface.name, "up"],
+                check=True,
+            )
+
+            subprocess.run(
+                [
+                    "sudo", "ifconfig",
+                    interface.name,
+                    str(interface.address),
+                ],
+                check=True,
+            )
+
+            for route in interface.routes:
+
+                subprocess.run(
+                    [
+                        "sudo", "ip", "route", "add",
+                        str(route.destination),
+                        "via", str(route.gateway),
+                    ],
+                    check=True,
+                )
+
+            logger.info(
+                "Host interface %s configured successfully",
+                interface.name,
+            )

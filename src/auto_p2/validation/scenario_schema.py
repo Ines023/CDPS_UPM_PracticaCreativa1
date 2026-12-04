@@ -17,6 +17,22 @@ SCHEMA_PATH = files("auto_p2.validation").joinpath(
 
 logger = logging.getLogger(__name__)
 
+# Custom format checker ---
+
+format_checker = FormatChecker()
+
+@format_checker.checks("ipv4-network", raises=ValueError)
+def check_ipv4_network(value: str) -> bool:
+    IPv4Network(value)
+    return True
+
+@format_checker.checks("ipv4-interface", raises=ValueError)
+def check_ipv4_interface(value: str) -> bool:
+    IPv4Interface(value)
+    return True
+
+# Main validation functions ---
+
 def validate_scenario( yaml_path: Path, parameters: dict[str, int]) -> dict:
     logger.info(f"Validating scenario file: {yaml_path}")
     try:
@@ -57,18 +73,6 @@ def resolve_parameters(parameters: dict[str, int], content: str) -> dict:
 
     return yaml.safe_load(content)
 
-format_checker = FormatChecker()
-
-@format_checker.checks("ipv4-network", raises=ValueError)
-def check_ipv4_network(value: str) -> bool:
-    IPv4Network(value)
-    return True
-
-@format_checker.checks("ipv4-interface", raises=ValueError)
-def check_ipv4_interface(value: str) -> bool:
-    IPv4Interface(value)
-    return True
-
 def validate_yaml_structure(data: dict, schema: dict) -> None:
     try:
         validate(instance=data, schema=schema, format_checker=format_checker)
@@ -104,7 +108,9 @@ def validate_topology(scenario: dict) -> None:
     logger.debug("Machine ID validation passed.")
     
     logger.debug("Topology validation completed successfully.")
-    
+
+# Topology validation ---
+
 def validate_networks(scenario: dict) -> dict:
     networks = {}
 
@@ -235,50 +241,6 @@ def validate_routers( scenario: dict, networks: dict ) -> dict:
             )
 
     return routers
-
-def validate_connectivity( networks: dict, routers: dict ) -> None:
-    # Dictionary to store each network with a set of its directly connected networks
-    adjacency = { net_id: set() for net_id in networks }
-
-    # Networks connected by each router
-    for router in routers.values():
-        connected = [
-            interface["network"]
-            for interface in router["interfaces"]
-        ]
-
-        # Add all networks in each others' set
-        for first, second in combinations(connected, 2):
-            adjacency[first].add(second)
-            adjacency[second].add(first)
-
-    logger.debug("Network adjacency graph: %s", adjacency)
-    
-    # Depth-first search to find all reachable networks from an arbitrary starting network
-    visited = set()
-    pending = [next(iter(networks))]
-
-    while pending:
-        net_id = pending.pop()
-
-        if net_id in visited:
-            continue
-
-        visited.add(net_id)
-        logger.debug("Visiting network: %s", net_id)
-        pending.extend(adjacency[net_id] - visited)
-
-    if visited != set(networks):
-        disconnected = set(networks) - visited
-
-        raise ValueError(
-            f"Disconnected topology. Unreachable networks: "
-            f"{', '.join(sorted(disconnected))}"
-        )
-    logger.debug(
-        "All %d networks are topologically connected.",
-        len(visited),
-    )
         
 def validate_network_attachments( networks: dict, routers: dict ) -> None:
     for net_id, network in networks.items():
@@ -336,7 +298,51 @@ def validate_network_attachments( networks: dict, routers: dict ) -> None:
                 net_id,
                 gateway_id,
             )
-            
+
+def validate_connectivity( networks: dict, routers: dict ) -> None:
+    # Dictionary to store each network with a set of its directly connected networks
+    adjacency = { net_id: set() for net_id in networks }
+
+    # Networks connected by each router
+    for router in routers.values():
+        connected = [
+            interface["network"]
+            for interface in router["interfaces"]
+        ]
+
+        # Add all networks in each others' set
+        for first, second in combinations(connected, 2):
+            adjacency[first].add(second)
+            adjacency[second].add(first)
+
+    logger.debug("Network adjacency graph: %s", adjacency)
+    
+    # Depth-first search to find all reachable networks from an arbitrary starting network
+    visited = set()
+    pending = [next(iter(networks))]
+
+    while pending:
+        net_id = pending.pop()
+
+        if net_id in visited:
+            continue
+
+        visited.add(net_id)
+        logger.debug("Visiting network: %s", net_id)
+        pending.extend(adjacency[net_id] - visited)
+
+    if visited != set(networks):
+        disconnected = set(networks) - visited
+
+        raise ValueError(
+            f"Disconnected topology. Unreachable networks: "
+            f"{', '.join(sorted(disconnected))}"
+        )
+    logger.debug(
+        "All %d networks are topologically connected.",
+        len(visited),
+    )
+
 def validate_hosts( scenario: dict, networks: dict ) -> None:
     host_ids = set()
     connected_networks = set()
@@ -373,50 +379,36 @@ def validate_hosts( scenario: dict, networks: dict ) -> None:
             host_attachment["address"],
         )
         
-def validate_machine_ids(networks: dict,routers: dict ) -> None:
-    # We initialize the set with the already stablished router/firewall/load balancer IDs to avoid conflicts with automatically generated machine IDs.
-    machine_ids = set(routers)
+# Address validation ---
 
-    for network in networks.values():
-        role = network["role"]
+def validate_explicit_addresses( scenario: dict, networks: dict, routers: dict ) -> dict:
+    # Initialize a dictionary to keep track of reserved IP addresses for each network
+    reserved_ips = { net_id: set() for net_id in networks }
 
-        if role == "client":
-            id_base = network["client_id_base"]
-            count = network["num_clients"]
+    for router_id, router in routers.items():
+        for interface in router["interfaces"]:
+            if "address" not in interface:
+                continue
 
-        elif role == "server":
-            id_base = network["server_id_base"]
-            count = network["num_servers"]
-
-        else:
-            continue
-
-        # We compare each ID that will be automatically generated with the already known ones
-        for index in range(1, count + 1):
-            machine_id = f"{id_base}{index}"
-            
-            # Valid machine ID: Alphanumeric characters, dashes, and underscores
-            if not re.fullmatch(
-                r"[a-zA-Z0-9_-]+", machine_id
-            ):
-                raise ValueError(
-                    f"Invalid machine ID: {machine_id}"
-                )
-
-            # ID is not already used by another machine
-            if machine_id in machine_ids:
-                raise ValueError(
-                    f"Duplicate machine ID: {machine_id}"
-                )
-
-            machine_ids.add(machine_id)
-            logger.debug(
-                "Validated generated machine ID: %s (role=%s)",
-                machine_id,
-                role,
+            reserve_address(
+                router_id,
+                interface["network"],
+                interface["address"],
+                networks,
+                reserved_ips,
             )
-    logger.debug("Total virtual machines: %d", len(machine_ids))
-            
+
+    for host in scenario.get("host", []):
+        reserve_address(
+            host["id"],
+            host["network"],
+            host["address"],
+            networks,
+            reserved_ips,
+        )
+
+    return reserved_ips
+
 def reserve_address( owner: str, net_id: str, address: str, networks: dict, reserved_ips: dict, ) -> None:
     interface = IPv4Interface(address)
     subnet = networks[net_id]["subnet"]
@@ -461,34 +453,6 @@ def reserve_address( owner: str, net_id: str, address: str, networks: dict, rese
         owner,
         net_id,
     )
-    
-def validate_explicit_addresses( scenario: dict, networks: dict, routers: dict ) -> dict:
-    # Initialize a dictionary to keep track of reserved IP addresses for each network
-    reserved_ips = { net_id: set() for net_id in networks }
-
-    for router_id, router in routers.items():
-        for interface in router["interfaces"]:
-            if "address" not in interface:
-                continue
-
-            reserve_address(
-                router_id,
-                interface["network"],
-                interface["address"],
-                networks,
-                reserved_ips,
-            )
-
-    for host in scenario.get("host", []):
-        reserve_address(
-            host["id"],
-            host["network"],
-            host["address"],
-            networks,
-            reserved_ips,
-        )
-
-    return reserved_ips
 
 def validate_network_capacity( networks: dict, routers: dict, reserved_ips: dict ) -> None:
     # Dictionary to keep track of the number of required IP addresses for each network
@@ -538,3 +502,49 @@ def validate_network_capacity( networks: dict, routers: dict, reserved_ips: dict
             net_id,
             available - required_ip_capacity[net_id],
         )
+
+# Machine ID validation ---
+
+def validate_machine_ids(networks: dict,routers: dict ) -> None:
+    # We initialize the set with the already stablished router/firewall/load balancer IDs to avoid conflicts with automatically generated machine IDs.
+    machine_ids = set(routers)
+
+    for network in networks.values():
+        role = network["role"]
+
+        if role == "client":
+            id_base = network["client_id_base"]
+            count = network["num_clients"]
+
+        elif role == "server":
+            id_base = network["server_id_base"]
+            count = network["num_servers"]
+
+        else:
+            continue
+
+        # We compare each ID that will be automatically generated with the already known ones
+        for index in range(1, count + 1):
+            machine_id = f"{id_base}{index}"
+            
+            # Valid machine ID: Alphanumeric characters, dashes, and underscores
+            if not re.fullmatch(
+                r"[a-zA-Z0-9_-]+", machine_id
+            ):
+                raise ValueError(
+                    f"Invalid machine ID: {machine_id}"
+                )
+
+            # ID is not already used by another machine
+            if machine_id in machine_ids:
+                raise ValueError(
+                    f"Duplicate machine ID: {machine_id}"
+                )
+
+            machine_ids.add(machine_id)
+            logger.debug(
+                "Validated generated machine ID: %s (role=%s)",
+                machine_id,
+                role,
+            )
+    logger.debug("Total virtual machines: %d", len(machine_ids))

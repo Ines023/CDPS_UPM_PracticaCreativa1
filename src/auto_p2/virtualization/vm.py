@@ -38,6 +38,14 @@ class Interface:
     routes: list[Route] = field(default_factory=list)
 
 @dataclass
+class FirewallRule:
+    action: str
+    protocol: str | None = None
+    source: IPv4Network | None = None
+    destination: IPv4Network | None = None
+    port: int | None = None
+    
+@dataclass
 class VM:
     id: str
     interfaces: list[Interface] = field(default_factory=list)
@@ -145,9 +153,122 @@ class VM:
             logger.debug("Removing file: %s", file)
             file.unlink(missing_ok=True)
     
+    # Monitoring -----
+    
+    def is_active(self) -> bool:
+        result = subprocess.run(
+            ["sudo", "virsh", "domid", self.id],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        return result.stdout.strip() != "-"
+    def get_info(self) -> dict:
+        logger.debug("Collecting information for VM: %s", self.id)
+
+        info = {
+            "general": {},
+            "cpu": {},
+            "stats": {},
+        }
+
+        commands = {
+            "general": ["dominfo", self.id],
+            "cpu": ["cpu-stats", self.id, "--total"],
+            "stats": ["domstats", self.id],
+        }
+
+        for category, command in commands.items():
+            result = subprocess.run(
+                ["sudo", "virsh", *command],
+                capture_output=True,
+                text=True,
+                check=False,
+                env={**os.environ, "LC_ALL": "C"},
+            )
+
+            if result.returncode != 0:
+                logger.debug(
+                    "Cannot obtain %s information for VM %s: %s",
+                    category,
+                    self.id,
+                    result.stderr.strip(),
+                )
+                continue
+
+            separator = "=" if category == "stats" else ":"
+
+            for line in result.stdout.splitlines():
+                if separator in line:
+                    key, value = line.split(separator, 1)
+                    info[category][key.strip()] = value.strip()
+
+        return info
+
+    # Creating resources -----
     def create_disk_image(self) -> None:
         create_overlay(self.base_image, self.disk_image)
-    
+    def create_cloud_init_iso(self) -> None:
+
+        logger.debug(
+            "Generating cloud-init ISO for VM: %s",
+            self.id,
+        )
+
+        with TemporaryDirectory() as temp_dir:
+
+            directory = Path(temp_dir)
+
+            meta_data = directory / "meta-data"
+            network_config = directory / "network-config"
+            user_data = directory / "user-data"
+
+            meta_data.write_text(
+                yaml.safe_dump(
+                    self.generate_meta_data(),
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+
+            network_config.write_text(
+                yaml.safe_dump(
+                    self.generate_network_config(),
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+
+            user_data.write_text(
+                "#cloud-config\n"
+                + yaml.safe_dump(
+                    self.generate_user_data(),
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+
+            subprocess.run(
+                [
+                    "genisoimage",
+                    "-output", str(self.iso_file.resolve()),
+                    "-volid", "cidata",
+                    "-joliet",
+                    "-rock",
+                    "user-data",
+                    "meta-data",
+                    "network-config",
+                ],
+                cwd=directory,
+                check=True,
+            )
+
+        logger.info(
+            "Cloud-init ISO generated for VM %s: %s",
+            self.id,
+            self.iso_file,
+        )
     def generate_xml(self, xml_template: Path) -> None:
 
         logger.debug("Generating XML for VM: %s", self.id)
@@ -214,6 +335,8 @@ class VM:
         )
 
         logger.debug("XML generated: %s", self.xml_file)
+
+    # Cloud-init configuration generation -----
     def generate_meta_data(self) -> dict:
 
         return {
@@ -276,116 +399,6 @@ class VM:
                 f"{int(self.ip_forwarding)}"
             ],
         }
-    def create_cloud_init_iso(self) -> None:
-
-        logger.debug(
-            "Generating cloud-init ISO for VM: %s",
-            self.id,
-        )
-
-        with TemporaryDirectory() as temp_dir:
-
-            directory = Path(temp_dir)
-
-            meta_data = directory / "meta-data"
-            network_config = directory / "network-config"
-            user_data = directory / "user-data"
-
-            meta_data.write_text(
-                yaml.safe_dump(
-                    self.generate_meta_data(),
-                    sort_keys=False,
-                ),
-                encoding="utf-8",
-            )
-
-            network_config.write_text(
-                yaml.safe_dump(
-                    self.generate_network_config(),
-                    sort_keys=False,
-                ),
-                encoding="utf-8",
-            )
-
-            user_data.write_text(
-                "#cloud-config\n"
-                + yaml.safe_dump(
-                    self.generate_user_data(),
-                    sort_keys=False,
-                ),
-                encoding="utf-8",
-            )
-
-            subprocess.run(
-                [
-                    "genisoimage",
-                    "-output", str(self.iso_file.resolve()),
-                    "-volid", "cidata",
-                    "-joliet",
-                    "-rock",
-                    "user-data",
-                    "meta-data",
-                    "network-config",
-                ],
-                cwd=directory,
-                check=True,
-            )
-
-        logger.info(
-            "Cloud-init ISO generated for VM %s: %s",
-            self.id,
-            self.iso_file,
-        )
-    def is_active(self) -> bool:
-        result = subprocess.run(
-            ["sudo", "virsh", "domid", self.id],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-
-        return result.stdout.strip() != "-"
-    def get_info(self) -> dict:
-        logger.debug("Collecting information for VM: %s", self.id)
-
-        info = {
-            "general": {},
-            "cpu": {},
-            "stats": {},
-        }
-
-        commands = {
-            "general": ["dominfo", self.id],
-            "cpu": ["cpu-stats", self.id, "--total"],
-            "stats": ["domstats", self.id],
-        }
-
-        for category, command in commands.items():
-            result = subprocess.run(
-                ["sudo", "virsh", *command],
-                capture_output=True,
-                text=True,
-                check=False,
-                env={**os.environ, "LC_ALL": "C"},
-            )
-
-            if result.returncode != 0:
-                logger.debug(
-                    "Cannot obtain %s information for VM %s: %s",
-                    category,
-                    self.id,
-                    result.stderr.strip(),
-                )
-                continue
-
-            separator = "=" if category == "stats" else ":"
-
-            for line in result.stdout.splitlines():
-                if separator in line:
-                    key, value = line.split(separator, 1)
-                    info[category][key.strip()] = value.strip()
-
-        return info
             
 @dataclass
 class Client(VM):
@@ -405,7 +418,6 @@ class Client(VM):
         ])
 
         return config
-
 
 @dataclass
 class Server(VM):
@@ -432,7 +444,6 @@ class Server(VM):
 
         return config
 
-
 @dataclass
 class Router(VM):
 
@@ -456,15 +467,6 @@ class Router(VM):
         ])
 
         return config
-    
-
-@dataclass
-class FirewallRule:
-    action: str
-    protocol: str | None = None
-    source: IPv4Network | None = None
-    destination: IPv4Network | None = None
-    port: int | None = None
 
 @dataclass
 class Firewall(Router):
@@ -474,6 +476,22 @@ class Firewall(Router):
     )
     default_policy: str = "accept" # With no rules it's a normal router
     rules: list[FirewallRule] = field(default_factory=list)
+    def generate_user_data(self) -> dict:
+        config = super().generate_user_data()
+
+        config["write_files"].append({
+            "path": "/etc/nftables.conf",
+            "content": self.generate_nftables_config(),
+            "permissions": "0644",
+        })
+
+        config["runcmd"].append(
+            "nft -c -f /etc/nftables.conf"
+            " && systemctl enable nftables"
+            " && systemctl restart nftables"
+        )
+
+        return config
     def generate_nftables_config(self) -> str:
         lines = [
             "#!/usr/sbin/nft -f",
@@ -520,23 +538,7 @@ class Firewall(Router):
         ])
 
         return "\n".join(lines)
-    
-    def generate_user_data(self) -> dict:
-        config = super().generate_user_data()
 
-        config["write_files"].append({
-            "path": "/etc/nftables.conf",
-            "content": self.generate_nftables_config(),
-            "permissions": "0644",
-        })
-
-        config["runcmd"].append(
-            "nft -c -f /etc/nftables.conf"
-            " && systemctl enable nftables"
-            " && systemctl restart nftables"
-        )
-
-        return config
 
 @dataclass
 class LoadBalancer(Router):
@@ -549,6 +551,24 @@ class LoadBalancer(Router):
     backend_servers: list[Server] = field(
         default_factory=list,
     )
+    
+    def generate_user_data(self) -> dict:
+
+        config = super().generate_user_data()
+
+        config["write_files"].append({
+            "path": "/etc/haproxy/haproxy.cfg",
+            "content": self.generate_haproxy_config(),
+            "append": True,
+        })
+
+        config["runcmd"].extend([
+            "haproxy -c -f /etc/haproxy/haproxy.cfg",
+            "systemctl enable haproxy",
+            "systemctl restart haproxy",
+        ])
+
+        return config
     def generate_haproxy_config(self) -> str:
 
         lines = [
@@ -585,21 +605,3 @@ class LoadBalancer(Router):
         ])
 
         return "\n".join(lines)
-    
-    def generate_user_data(self) -> dict:
-
-        config = super().generate_user_data()
-
-        config["write_files"].append({
-            "path": "/etc/haproxy/haproxy.cfg",
-            "content": self.generate_haproxy_config(),
-            "append": True,
-        })
-
-        config["runcmd"].extend([
-            "haproxy -c -f /etc/haproxy/haproxy.cfg",
-            "systemctl enable haproxy",
-            "systemctl restart haproxy",
-        ])
-
-        return config
