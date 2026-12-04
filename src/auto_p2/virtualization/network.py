@@ -44,3 +44,12 @@ class NET:
             check=True,
         )
         logger.debug("Network %s destroyed successfully.", self.id)
+    def get_ports(self) -> list[str]:
+        result = subprocess.run(
+            ["sudo", "ovs-vsctl", "list-ports", self.id],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        return result.stdout.splitlines()

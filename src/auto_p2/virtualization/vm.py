@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 from copy import deepcopy
 from lxml import etree
+import os
 
 import yaml
 
@@ -85,6 +86,9 @@ class VM:
         logger.info("VM %s defined successfully", self.id)
         
     def start_vm(self) -> None:
+        if self.is_active():
+            logger.info("VM %s is already running.", self.id)
+            return
         logger.debug("Starting VM: %s", self.id)
 
         subprocess.run(
@@ -112,6 +116,10 @@ class VM:
         )
 
     def stop_vm(self) -> None:
+        if not self.is_active():
+            logger.info("VM %s is already stopped.", self.id)
+            return
+        
         logger.debug("Stopping VM: %s", self.id)
 
         subprocess.run(
@@ -337,7 +345,48 @@ class VM:
         )
 
         return result.stdout.strip() != "-"
-        
+    def get_info(self) -> dict:
+        logger.debug("Collecting information for VM: %s", self.id)
+
+        info = {
+            "general": {},
+            "cpu": {},
+            "stats": {},
+        }
+
+        commands = {
+            "general": ["dominfo", self.id],
+            "cpu": ["cpu-stats", self.id, "--total"],
+            "stats": ["domstats", self.id],
+        }
+
+        for category, command in commands.items():
+            result = subprocess.run(
+                ["sudo", "virsh", *command],
+                capture_output=True,
+                text=True,
+                check=False,
+                env={**os.environ, "LC_ALL": "C"},
+            )
+
+            if result.returncode != 0:
+                logger.debug(
+                    "Cannot obtain %s information for VM %s: %s",
+                    category,
+                    self.id,
+                    result.stderr.strip(),
+                )
+                continue
+
+            separator = "=" if category == "stats" else ":"
+
+            for line in result.stdout.splitlines():
+                if separator in line:
+                    key, value = line.split(separator, 1)
+                    info[category][key.strip()] = value.strip()
+
+        return info
+            
 @dataclass
 class Client(VM):
 

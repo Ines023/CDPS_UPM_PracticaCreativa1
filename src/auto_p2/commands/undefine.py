@@ -17,7 +17,6 @@ def register(subparsers: argparse._SubParsersAction, common_arguments_parser: ar
 
 
 def execute(args: argparse.Namespace, scenario: Scenario) -> int:
-    print("Undefining scenario...")
     scenario.undefine()
 
     return 0

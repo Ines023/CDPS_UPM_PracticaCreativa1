@@ -4,6 +4,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from ipaddress import IPv4Network, IPv4Interface, IPv4Address
 import subprocess
+import time
+import os
+from datetime import datetime
 
 from auto_p2.virtualization.vm import VM, Interface, Client, MachineRole, Route, Server, Router, Firewall, LoadBalancer
 from auto_p2.virtualization.network import NET, NetworkRole
@@ -71,7 +74,14 @@ class Scenario:
             self.name,
         )
 
-    def start(self) -> None:
+    def start(self, machine_id: str | None = None ) -> None:
+        if machine_id is not None:
+            logger.info("Starting scenario: %s, machine: %s", self.name, machine_id)
+            vm = self.get_machine(machine_id)
+            vm.start_vm()
+            vm.show_console_vm()
+            return
+        
         logger.info("Starting scenario: %s", self.name)
 
         for vm in self.machines.values():
@@ -82,7 +92,13 @@ class Scenario:
 
         logger.info("Scenario %s started successfully.", self.name)
 
-    def stop(self) -> None:
+    def stop(self, machine_id: str | None = None) -> None:
+        if machine_id is not None:
+            logger.info("Stopping scenario: %s, machine: %s", self.name, machine_id)
+            vm = self.get_machine(machine_id)
+            vm.stop_vm()
+            return
+
         logger.info("Stopping scenario: %s", self.name)
 
         for vm in self.machines.values():
@@ -114,6 +130,250 @@ class Scenario:
 
         logger.info("Scenario %s undefined successfully.", self.name)
 
+    def console(self, machine_id: str | None = None) -> None:
+        if machine_id is not None:
+            logger.info("Opening console for scenario: %s, machine: %s", self.name, machine_id)
+            vm = self.get_machine(machine_id)
+            if not vm.is_active():
+                raise RuntimeError(f"VM {machine_id} is not running.")
+            vm.show_console_vm()
+            return
+
+        logger.info("Opening consoles for all VMs in scenario: %s", self.name)
+
+        for vm in self.machines.values():
+            if not vm.is_active():
+                logger.warning(
+                    "Skipping VM %s: not running.",
+                    vm.id,
+                )
+                continue
+            vm.show_console_vm()
+
+        logger.info("Scenario %s consoles opened successfully.", self.name)
+
+    def monitor(self, interval: float = 2.0) -> None:
+        logger.info("Monitoring scenario: %s", self.name)
+
+        previous_stats = {}
+
+        while True:
+            defined_machines = self.get_defined_machines()
+            current_stats = {}
+            machine_rows = []
+            activity_rows = []
+
+            for vm in self.machines.values():
+
+                if vm.id not in defined_machines:
+                    machine_rows.append(
+                        (vm.id, vm.role.value, "not defined", "-", "-", "-")
+                    )
+                    continue
+
+                info = vm.get_info()
+                general = info["general"]
+                stats = info["stats"]
+
+                state = general.get("State", "unknown")
+                vcpus = int(stats.get("vcpu.current", general.get("CPU(s)", 0)))
+                memory = stats.get("balloon.current")
+
+                memory = (
+                    f"{int(memory) / 1024:.0f}"
+                    if memory is not None else "-"
+                )
+
+                cpu_usage = "-"
+                rx_rate = "-"
+                tx_rate = "-"
+                read_rate = "-"
+                write_rate = "-"
+
+                if state == "running":
+
+                    # Collect cumulative counters.
+                    current = {
+                        "time": time.monotonic(),
+                        "cpu": int(stats.get("cpu.time", 0)),
+                        "rx": sum(
+                            int(value)
+                            for key, value in stats.items()
+                            if key.startswith("net.")
+                            and key.endswith(".rx.bytes")
+                        ),
+                        "tx": sum(
+                            int(value)
+                            for key, value in stats.items()
+                            if key.startswith("net.")
+                            and key.endswith(".tx.bytes")
+                        ),
+                        "read": sum(
+                            int(value)
+                            for key, value in stats.items()
+                            if key.startswith("block.")
+                            and key.endswith(".rd.bytes")
+                        ),
+                        "write": sum(
+                            int(value)
+                            for key, value in stats.items()
+                            if key.startswith("block.")
+                            and key.endswith(".wr.bytes")
+                        ),
+                    }
+
+                    previous = previous_stats.get(vm.id)
+
+                    if previous is not None:
+                        elapsed = current["time"] - previous["time"]
+
+                        if elapsed > 0 and all(
+                            current[key] >= previous[key]
+                            for key in ("cpu", "rx", "tx", "read", "write")
+                        ):
+                            if vcpus > 0 and "cpu.time" in stats:
+                                cpu_usage = (
+                                    (current["cpu"] - previous["cpu"])
+                                    / (elapsed * 1e9 * vcpus)
+                                    * 100
+                                )
+                                cpu_usage = f"{cpu_usage:.1f}"
+
+                            rx_rate = (
+                                current["rx"] - previous["rx"]
+                            ) / elapsed / 1024
+
+                            tx_rate = (
+                                current["tx"] - previous["tx"]
+                            ) / elapsed / 1024
+
+                            read_rate = (
+                                current["read"] - previous["read"]
+                            ) / elapsed / 1024
+
+                            write_rate = (
+                                current["write"] - previous["write"]
+                            ) / elapsed / 1024
+
+                            rx_rate = f"{rx_rate:.1f}"
+                            tx_rate = f"{tx_rate:.1f}"
+                            read_rate = f"{read_rate:.1f}"
+                            write_rate = f"{write_rate:.1f}"
+
+                    current_stats[vm.id] = current
+
+                machine_rows.append((
+                    vm.id,
+                    vm.role.value,
+                    state,
+                    str(vcpus) if vcpus else "-",
+                    cpu_usage,
+                    memory,
+                ))
+
+                activity_rows.append((
+                    vm.id,
+                    rx_rate,
+                    tx_rate,
+                    read_rate,
+                    write_rate,
+                ))
+
+            network_rows = []
+
+            for network in self.networks.values():
+                exists = network.check_net()
+                state = "available" if exists else "not defined"
+                ports = network.get_ports() if exists else []
+
+                network_rows.append((
+                    network.id,
+                    str(network.subnet),
+                    state,
+                    ", ".join(ports) or "-",
+                ))
+            
+            previous_stats = current_stats
+
+            # Refresh the terminal.
+            print("\033[H\033[J", end="")
+
+            print(f"Scenario: {self.name}")
+            print(f"Last update: {datetime.now():%H:%M:%S}")
+            print(f"Refresh interval: {interval:g}s")
+
+            # Virtual machines.
+            print("\nVIRTUAL MACHINES")
+            print("-" * 75)
+
+            print(
+                f"{'ID':<10}"
+                f"{'ROLE':<20}"
+                f"{'STATE':<15}"
+                f"{'VCPUs':<8}"
+                f"{'CPU %':<10}"
+                f"{'RAM MiB'}"
+            )
+
+            print("-" * 75)
+
+            for row in machine_rows:
+                print(
+                    f"{row[0]:<10}"
+                    f"{row[1]:<20}"
+                    f"{row[2]:<15}"
+                    f"{row[3]:<8}"
+                    f"{row[4]:<10}"
+                    f"{row[5]}"
+                )
+
+            # Network and disk activity.
+            print("\nNETWORK AND DISK ACTIVITY (KiB/s)")
+            print("-" * 60)
+
+            print(
+                f"{'ID':<10}"
+                f"{'RX':<12}"
+                f"{'TX':<12}"
+                f"{'READ':<12}"
+                f"{'WRITE'}"
+            )
+
+            print("-" * 60)
+
+            for row in activity_rows:
+                print(
+                    f"{row[0]:<10}"
+                    f"{row[1]:<12}"
+                    f"{row[2]:<12}"
+                    f"{row[3]:<12}"
+                    f"{row[4]}"
+                )
+
+            # Virtual networks.
+            print("\nNETWORKS")
+            print("-" * 75)
+
+            print(
+                f"{'ID':<10}"
+                f"{'SUBNET':<20}"
+                f"{'STATE':<15}"
+                f"{'PORTS'}"
+            )
+
+            print("-" * 75)
+
+            for row in network_rows:
+                print(
+                    f"{row[0]:<10}"
+                    f"{row[1]:<20}"
+                    f"{row[2]:<15}"
+                    f"{row[3]}"
+                )
+
+            print("\nPress Ctrl+C to exit.")
+
+            time.sleep(interval)
 
     def _build_networks(self, scenario: dict) -> None:
 
@@ -521,3 +781,17 @@ class Scenario:
                             next_gateway,
                         )
                     )
+    def get_machine(self, machine_id: str) -> VM:
+        if machine_id not in self.machines:
+            raise ValueError(f"Unknown machine: {machine_id}")
+
+        return self.machines[machine_id]
+    def get_defined_machines(self) -> set[str]:
+        result = subprocess.run(
+            ["sudo", "virsh", "list", "--all", "--name"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        return set(result.stdout.split())

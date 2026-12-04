@@ -7,14 +7,12 @@ from lxml import etree
 import logging
 from importlib.resources import files, as_file
 
-from auto_p2.commands import define, start, stop, undefine
+from auto_p2.commands import define, start, stop, undefine, console, monitor
 from auto_p2.logger import init_log
 from auto_p2.validation import validate_workspace, validate_config, validate_dependencies, validate_scenario
 from auto_p2.virtualization.scenario import Scenario
 
-#TODO: Monitorización del escenario
 #TODO: Firewall rules
-#TODO: Arranque/interacción con VMs
 #TODO: Allow user to use files from other directories, passing them as arguments.
 DEFAULT_BASE_IMAGE = Path("cdps-vm-base-pc1.qcow2")
 DEFAULT_VM_TEMPLATE = Path("plantilla-vm-pc1.xml")
@@ -25,7 +23,6 @@ EXECUTABLE_DEPENDENCIES = (
     "virsh",
     "genisoimage",
     "xterm",
-    "virt-customize",
     "ifconfig",
     "ip",
 )
@@ -58,6 +55,8 @@ def create_parser() -> argparse.ArgumentParser:
     start.register(subparsers, common_arguments_parser)
     stop.register(subparsers, common_arguments_parser)
     undefine.register(subparsers, common_arguments_parser)
+    console.register(subparsers, common_arguments_parser)
+    monitor.register(subparsers, common_arguments_parser)
 
     return parser
     
@@ -72,7 +71,7 @@ def format_epilogue():
         (
             f"{blue_bold}This program requires three files in the execution directory:{reset}",
             "   - plantilla-vm-pc1.xml: XML specification for VMs.",
-            "   - cdps-vm-base-pc1.qcow2.bz2: Base image for VMs.",
+            "   - cdps-vm-base-pc1.qcow2: Base image for VMs.",
             "   - auto-p2.json: Configuration file.",
             f"{blue_bold}config file:{reset}",
             f"The configuration file must be a valid JSON object with the following structure:{green_bold}",
@@ -119,6 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     except (
         OSError,
         ValueError,
+        RuntimeError,
         subprocess.CalledProcessError,
         etree.XMLSyntaxError,
     ) as exc:

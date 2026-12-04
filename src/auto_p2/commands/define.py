@@ -17,7 +17,6 @@ def register(subparsers: argparse._SubParsersAction, common_arguments_parser: ar
 
 
 def execute(args: argparse.Namespace, scenario: Scenario) -> int:
-    logger.info("Defining scenario...")
     scenario.define(
         base_image=args.base_image,
         xml_template=args.xml_template
