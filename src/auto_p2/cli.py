@@ -12,6 +12,9 @@ from auto_p2.logger import init_log
 from auto_p2.validation import validate_workspace, validate_config, validate_dependencies, validate_scenario
 from auto_p2.virtualization.scenario import Scenario
 
+#TODO: Monitorización del escenario
+#TODO: Firewall rules
+#TODO: Arranque/interacción con VMs
 #TODO: Allow user to use files from other directories, passing them as arguments.
 DEFAULT_BASE_IMAGE = Path("cdps-vm-base-pc1.qcow2")
 DEFAULT_VM_TEMPLATE = Path("plantilla-vm-pc1.xml")

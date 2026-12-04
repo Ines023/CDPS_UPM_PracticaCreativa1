@@ -129,7 +129,13 @@ class VM:
             check=True,
         )
 
-        logger.info("VM %s undefined successfully", self.id)
+        for file in (
+            Path(f"{self.id}.qcow2"),
+            Path(f"{self.id}.xml"),
+            Path(f"{self.id}-cdata.iso"),
+        ):
+            logger.debug("Removing file: %s", file)
+            file.unlink(missing_ok=True)
     
     def create_disk_image(self) -> None:
         create_overlay(self.base_image, self.disk_image)
@@ -322,6 +328,15 @@ class VM:
             self.id,
             self.iso_file,
         )
+    def is_active(self) -> bool:
+        result = subprocess.run(
+            ["sudo", "virsh", "domid", self.id],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        return result.stdout.strip() != "-"
         
 @dataclass
 class Client(VM):

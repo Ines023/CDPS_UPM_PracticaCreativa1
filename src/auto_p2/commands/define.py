@@ -1,6 +1,5 @@
 import argparse
 import logging
-from pathlib import Path
 
 from auto_p2.virtualization.scenario import Scenario
 

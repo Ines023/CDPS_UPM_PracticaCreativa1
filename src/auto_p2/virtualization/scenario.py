@@ -83,11 +83,36 @@ class Scenario:
         logger.info("Scenario %s started successfully.", self.name)
 
     def stop(self) -> None:
-        logger.info("Stopping scenario.")
+        logger.info("Stopping scenario: %s", self.name)
+
+        for vm in self.machines.values():
+            vm.stop_vm()
+
+        logger.info("Shutdown requested for all VMs in scenario %s.", self.name)
 
 
     def undefine(self) -> None:
-        logger.info("Undefining scenario.")
+        logger.info("Undefining scenario: %s", self.name)
+
+        active_vms = [
+            vm.id
+            for vm in self.machines.values()
+            if vm.is_active()
+        ]
+
+        if active_vms:
+            raise RuntimeError(
+                f"Cannot undefine scenario. Active VMs: "
+                f"{', '.join(active_vms)}"
+            )
+
+        for vm in self.machines.values():
+            vm.undefine_vm()
+
+        for network in self.networks.values():
+            network.destroy_net()
+
+        logger.info("Scenario %s undefined successfully.", self.name)
 
 
     def _build_networks(self, scenario: dict) -> None:
